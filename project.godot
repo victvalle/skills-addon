@@ -14,6 +14,10 @@ config/name="Skills Addon"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://icon.svg"
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/skill_system/plugin.cfg")
+
 [display]
 
 window/stretch/mode="canvas_items"
