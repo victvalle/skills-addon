@@ -37,7 +37,7 @@ func advance(delta: float) -> void:
 	_advance(delta)
 
 func _advance(delta: float) -> void:
-	if delta <= 0.0 or _is_advancing:
+	if not is_finite(delta) or delta < 0.0 or _is_advancing:
 		return
 	_is_advancing = true
 	for skill_id: Variant in _cooldowns.keys():
