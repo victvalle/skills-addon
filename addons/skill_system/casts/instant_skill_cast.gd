@@ -4,12 +4,6 @@ extends SkillCastDefinition
 func supports_instant() -> bool:
 	return true
 
-func supports_execution() -> bool:
-	return true
-
-func creates_instant_execution() -> bool:
-	return true
-
 func execute_instant(definition: SkillDefinition, context: SkillContext) -> bool:
 	if definition == null or definition.actions.is_empty():
 		return false

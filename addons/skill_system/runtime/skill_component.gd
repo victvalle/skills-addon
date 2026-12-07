@@ -87,7 +87,7 @@ func cast(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -
 ## Starts a cast that provides a runtime execution and returns its handle, or null on rejection.
 func start_skill(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -> SkillExecution:
 	var definition := get_skill(skill_id)
-	if definition == null or definition.cast == null or not definition.cast.supports_execution() or definition.cast.creates_instant_execution() or is_on_cooldown(skill_id) or is_skill_active(skill_id):
+	if definition == null or definition.cast == null or not definition.cast.supports_execution() or is_on_cooldown(skill_id) or is_skill_active(skill_id):
 		return null
 	var actor := get_parent()
 	if actor == null:

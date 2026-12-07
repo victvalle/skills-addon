@@ -11,8 +11,5 @@ func execute_instant(_definition: SkillDefinition, _context: SkillContext) -> bo
 func supports_execution() -> bool:
 	return false
 
-func creates_instant_execution() -> bool:
-	return false
-
 func create_execution(_definition: SkillDefinition, _context: SkillContext) -> SkillExecution:
 	return null
