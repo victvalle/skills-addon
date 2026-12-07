@@ -1,12 +1,19 @@
 extends Node
 
-## Add this component under an actor. Skill/passive definitions are shared resources;
-## cooldowns and activated passive tokens belong to this component instance.
+signal execution_started(skill_id: StringName, execution: SkillExecution)
+signal execution_ticked(skill_id: StringName, execution: SkillExecution, tick_index: int, elapsed: float)
+signal execution_completed(skill_id: StringName, execution: SkillExecution)
+signal execution_cancelled(skill_id: StringName, execution: SkillExecution)
+signal execution_failed(skill_id: StringName, execution: SkillExecution, reason: String)
+signal execution_finished(skill_id: StringName, execution: SkillExecution)
+
+## Definitions are shared resources; runtime cooldowns/executions belong to this component.
 @export var skills: Array[SkillDefinition] = []
 @export var passives: Array[PassiveDefinition] = []
 
 var _cooldowns: Dictionary = {}
 var _active_passives: Dictionary = {}
+var _active_executions: Dictionary = {}
 
 func _ready() -> void:
 	for passive in passives.duplicate():
@@ -20,6 +27,8 @@ func _process(delta: float) -> void:
 			_cooldowns.erase(skill_id)
 		else:
 			_cooldowns[skill_id] = remaining
+	for execution: SkillExecution in _active_executions.values().duplicate():
+		execution.advance(delta)
 
 func add_skill(definition: SkillDefinition) -> bool:
 	if definition == null or definition.skill_id == &"" or get_skill(definition.skill_id) != null:
@@ -31,6 +40,7 @@ func remove_skill(skill_id: StringName) -> bool:
 	var definition := get_skill(skill_id)
 	if definition == null:
 		return false
+	cancel_skill(skill_id)
 	skills.erase(definition)
 	_cooldowns.erase(skill_id)
 	return true
@@ -47,19 +57,106 @@ func is_on_cooldown(skill_id: StringName) -> bool:
 func get_remaining_cooldown(skill_id: StringName) -> float:
 	return float(_cooldowns.get(skill_id, 0.0))
 
+func is_skill_active(skill_id: StringName) -> bool:
+	return not get_active_executions(skill_id).is_empty()
+
+func get_active_executions(skill_id: StringName = &"") -> Array[SkillExecution]:
+	var result: Array[SkillExecution] = []
+	for execution: SkillExecution in _active_executions.values():
+		if skill_id == &"" or execution.definition.skill_id == skill_id:
+			result.append(execution)
+	return result
+
 func cast(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -> bool:
 	var definition := get_skill(skill_id)
-	if definition == null or is_on_cooldown(skill_id):
+	if definition == null or definition.execution_mode != SkillDefinition.ExecutionMode.INSTANT or is_on_cooldown(skill_id):
 		return false
 	var actor := get_parent()
 	if actor == null:
 		return false
+	if _starts_cooldown(definition):
+		_apply_cooldown(definition)
 	var context := SkillContext.new(actor, target, payload)
-	if not definition.execute(context):
+	var succeeded := definition.execute(context)
+	if succeeded and _starts_terminal_cooldown(definition):
+		_apply_cooldown(definition)
+	elif not succeeded and definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]:
+		_apply_cooldown(definition)
+	return succeeded
+
+## Starts a channel execution and returns its per-cast runtime handle, or null on rejection.
+func start_skill(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -> SkillExecution:
+	var definition := get_skill(skill_id)
+	if definition == null or definition.execution_mode != SkillDefinition.ExecutionMode.CHANNEL or is_on_cooldown(skill_id) or is_skill_active(skill_id):
+		return null
+	var actor := get_parent()
+	if actor == null:
+		return null
+
+	var execution := SkillExecution.new(definition, SkillContext.new(actor, target, payload))
+	if execution.definition == null:
+		return null
+	execution.ticked.connect(_on_execution_ticked.bind(skill_id, execution))
+	execution.completed.connect(_on_execution_completed.bind(skill_id, execution))
+	execution.cancelled.connect(_on_execution_cancelled.bind(skill_id, execution))
+	execution.failed.connect(_on_execution_failed.bind(skill_id, execution))
+	execution.finished.connect(_on_execution_finished.bind(skill_id, execution))
+	if not execution.begin():
+		return null
+
+	_active_executions[execution.get_instance_id()] = execution
+	if _starts_cooldown(definition):
+		_apply_cooldown(definition)
+	execution_started.emit(skill_id, execution)
+	execution.tick_at_start()
+	return execution
+
+func cancel_execution(execution: SkillExecution) -> bool:
+	if execution == null or not _active_executions.has(execution.get_instance_id()):
 		return false
+	return execution.cancel()
+
+func cancel_skill(skill_id: StringName) -> int:
+	var cancelled_count := 0
+	for execution: SkillExecution in get_active_executions(skill_id):
+		if execution.cancel():
+			cancelled_count += 1
+	return cancelled_count
+
+func _starts_cooldown(definition: SkillDefinition) -> bool:
+	return definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_START, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]
+
+func _starts_terminal_cooldown(definition: SkillDefinition) -> bool:
+	return definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_SUCCESS, SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]
+
+func _apply_cooldown(definition: SkillDefinition) -> void:
 	if definition.cooldown > 0.0:
-		_cooldowns[skill_id] = definition.cooldown
-	return true
+		_cooldowns[definition.skill_id] = definition.cooldown
+
+func _on_execution_ticked(tick_index: int, elapsed: float, skill_id: StringName, execution: SkillExecution) -> void:
+	execution_ticked.emit(skill_id, execution, tick_index, elapsed)
+
+func _on_execution_completed(skill_id: StringName, execution: SkillExecution) -> void:
+	_active_executions.erase(execution.get_instance_id())
+	if _starts_terminal_cooldown(execution.definition):
+		_apply_cooldown(execution.definition)
+	execution_completed.emit(skill_id, execution)
+
+func _on_execution_cancelled(skill_id: StringName, execution: SkillExecution) -> void:
+	_active_executions.erase(execution.get_instance_id())
+	if execution.definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]:
+		_apply_cooldown(execution.definition)
+	execution_cancelled.emit(skill_id, execution)
+
+func _on_execution_failed(reason: String, skill_id: StringName, execution: SkillExecution) -> void:
+	_active_executions.erase(execution.get_instance_id())
+	if execution.definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]:
+		_apply_cooldown(execution.definition)
+	execution_failed.emit(skill_id, execution, reason)
+
+func _on_execution_finished(skill_id: StringName, execution: SkillExecution) -> void:
+	_active_executions.erase(execution.get_instance_id())
+	execution_finished.emit(skill_id, execution)
 
 func add_passive(definition: PassiveDefinition) -> bool:
 	if definition == null or definition.passive_id == &"" or _active_passives.has(definition.passive_id):
@@ -84,11 +181,14 @@ func _activate_passive(definition: PassiveDefinition) -> bool:
 	var actor := get_parent()
 	if actor == null:
 		return false
+	var runtime_definition := definition.duplicate(true) as PassiveDefinition
+	if runtime_definition == null:
+		return false
 	var token := StringName("skill-component:%d:passive:%d" % [get_instance_id(), definition.get_instance_id()])
 	var context := SkillContext.new(actor, actor)
-	if not definition.activate(context, token):
+	if not runtime_definition.activate(context, token):
 		return false
-	_active_passives[definition.passive_id] = {"definition": definition, "token": token}
+	_active_passives[definition.passive_id] = {"definition": runtime_definition, "token": token}
 	return true
 
 func _deactivate_passive(passive_id: StringName) -> bool:
@@ -104,5 +204,7 @@ func _deactivate_passive(passive_id: StringName) -> bool:
 	return true
 
 func _exit_tree() -> void:
+	for execution: SkillExecution in _active_executions.values().duplicate():
+		execution.cancel()
 	for passive_id: Variant in _active_passives.keys():
 		_deactivate_passive(passive_id)

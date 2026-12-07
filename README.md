@@ -9,6 +9,7 @@ Núcleo resource-based para compor skills e passivas reutilizáveis com **Compos
 - `SkillDefinition`: compõe uma sequência ordenada de `SkillAction`.
 - `PassiveDefinition`: compõe `PassiveStrategy` reversíveis, com rollback na falha.
 - `SkillComponent`: catálogo por ator, execução, cooldowns e ciclo de vida das passivas.
+- `SkillExecution`: runtime por ativação de channel, com tempo, ticks, cancelamento e estado.
 - `SkillContext`: contexto comum com `source`, `target` e `payload`.
 - `SkillAction` e `PassiveStrategy`: pontos de extensão para as estratégias do consumidor.
 
@@ -22,11 +23,15 @@ Para usar os recursos `.tres` da demonstração, copie também `examples/` e ada
 
 ## Criar estratégias do consumidor
 
-Uma ação implementa `SkillAction.execute(context) -> bool`. Por exemplo, uma ação específica do jogo poderia chamar o sistema de habilidades do ator, criar um projétil ou aplicar um status — o addon não decide qual API deve existir.
+Uma ação instantânea implementa `SkillAction.execute(context) -> bool`. Para uma ação de channel, sobrescreva os hooks necessários: `begin(context) -> bool`, `tick(context, elapsed, delta) -> bool`, `finish(context)` e `cancel(context)`. A estratégia decide o que acontece em cada tick; o núcleo só mantém o ciclo de vida e agenda os intervalos. Cada ativação usa duplicatas runtime das estratégias, mantendo o recurso `.tres` compartilhado sem estado de execução.
 
 Uma passiva implementa `PassiveStrategy.activate(context, token) -> bool` e `deactivate(context, token)`. Use o `token` recebido para identificar apenas os efeitos aplicados por aquela ativação e removê-los ao desativar; isso evita interferir em valores base e em outras passivas.
 
-Crie `SkillDefinition` em **New Resource** e configure `skill_id`, `display_name`, `cooldown` e a lista ordenada `actions`. Crie `PassiveDefinition` e configure `passive_id`, `display_name` e a lista `strategies`. Ambos são recursos compartilháveis; cooldowns e ativações ficam no `SkillComponent` de cada ator.
+Crie `SkillDefinition` em **New Resource** e configure `skill_id`, `display_name`, `cooldown` e a lista ordenada `actions`. Para skills instantâneas, use `execution_mode = INSTANT`. Para channel, use `execution_mode = CHANNEL` e configure `channel_duration`, `tick_interval` e `tick_on_start`. O channel não executa um tick inicial por padrão; ticks regulares começam em `tick_interval`, e todos os ticks vencidos são processados ao atualizar, mesmo se um frame demorar. A duração é limitada exatamente, sem tick final extra quando o intervalo não divide a duração.
+
+`cooldown_policy` controla quando começa o cooldown: `ON_START` (início), `ON_SUCCESS` (skill instantânea bem-sucedida ou channel concluído com sucesso), `ON_FINISH` (conclusão, cancelamento ou falha) ou `ON_START_AND_FINISH` (no começo e renovado no término). Para skills instantâneas, `ON_START` aplica antes de executar; as outras políticas aplicam após sucesso, exceto `ON_FINISH`, que também aplica em falha. Para channels, `ON_SUCCESS` não aplica cooldown ao cancelar/interromper. Criar um channel enquanto outro da mesma skill está ativo é rejeitado.
+
+Crie `PassiveDefinition` e configure `passive_id`, `display_name` e a lista `strategies`. Definições são recursos compartilháveis; cooldowns, strategy runtime e ativações ficam nas instâncias do ator/execução.
 
 A skill inicia cooldown somente se todas as ações executarem com sucesso. Ações executam em ordem; se uma ação posterior falhar, efeitos de ações anteriores não são automaticamente revertidos. Estratégias de passiva executam em ordem e, se alguma falhar, as já ativadas são desfeitas na ordem inversa. Ao desativar uma passiva, as estratégias são desfeitas na ordem inversa.
 
@@ -38,6 +43,22 @@ A skill inicia cooldown somente se todas as ações executarem com sucesso. Aç�
 func attack(target: Node) -> void:
 	if not skill_component.cast(&"power_strike", target):
 		print("Skill indisponível")
+
+func channel(target: Node) -> void:
+	var execution: SkillExecution = skill_component.start_skill(&"arcane_channel", target)
+	if execution == null:
+		return
+	execution.ticked.connect(_on_channel_tick)
+	execution.completed.connect(_on_channel_completed)
+
+func interrupt_channel() -> void:
+	skill_component.cancel_skill(&"arcane_channel")
+
+func _on_channel_tick(tick_index: int, elapsed: float) -> void:
+	print("Tick %d em %.2fs" % [tick_index, elapsed])
+
+func _on_channel_completed() -> void:
+	print("Channel concluído")
 
 func learn(skill: SkillDefinition) -> void:
 	skill_component.add_skill(skill)
@@ -51,13 +72,16 @@ func forget_passive(passive_id: StringName) -> void:
 
 API principal:
 
-- `cast(skill_id, target = null, payload = {}) -> bool`
+- `cast(skill_id, target = null, payload = {}) -> bool` para skills instantâneas
+- `start_skill(skill_id, target = null, payload = {}) -> SkillExecution` para channel, ou `null` se não puder começar
+- `cancel_execution(execution) -> bool` / `cancel_skill(skill_id) -> int`
+- `get_active_executions(skill_id = "") -> Array[SkillExecution]`
 - `get_skill(skill_id) -> SkillDefinition`
 - `add_skill(definition) -> bool` / `remove_skill(skill_id) -> bool`
 - `is_on_cooldown(skill_id) -> bool` / `get_remaining_cooldown(skill_id) -> float`
 - `add_passive(definition) -> bool` / `remove_passive(passive_id) -> bool`
 
-O `payload` é um `Dictionary` livre disponível às estratégias por `SkillContext`. Os exemplos de skills/passivas estão em `examples/resources/skills/` e `examples/resources/passives/`.
+O `payload` é um `Dictionary` livre disponível às estratégias por `SkillContext`. `SkillExecution` emite `ticked`, `completed`, `cancelled`, `failed` e `finished`; `SkillComponent` emite `execution_started`, `execution_ticked`, `execution_completed`, `execution_cancelled`, `execution_failed` e `execution_finished`, incluindo o ID da skill. Remover uma skill ou tirar o componente da árvore cancela suas execuções ativas. Os exemplos de skills/passivas estão em `examples/resources/skills/` e `examples/resources/passives/`, incluindo `Arcane Channel`.
 
 ## Testes
 
@@ -68,4 +92,4 @@ godot --headless --path . --editor --quit
 godot --headless --path . --script res://tests/test_skill_system.gd
 ```
 
-O teste usa o conteúdo em `examples/` e valida dano/cura, cooldown, aplicação/remoção de passivas e composição de múltiplas estratégias.
+O teste usa o conteúdo em `examples/` e valida dano/cura, cooldown, passivas compostas, ticks, duração, cancelamento, políticas de cooldown e isolamento runtime de estratégias compartilhadas.
