@@ -10,10 +10,13 @@ signal execution_finished(skill_id: StringName, execution: SkillExecution)
 ## Definitions are shared resources; runtime cooldowns/executions belong to this component.
 @export var skills: Array[SkillDefinition] = []
 @export var passives: Array[PassiveDefinition] = []
+## Disable automatic updates so the owner can advance this component explicitly.
+@export var manual_update: bool = false
 
 var _cooldowns: Dictionary = {}
 var _active_passives: Dictionary = {}
 var _active_executions: Dictionary = {}
+var _is_advancing: bool = false
 
 func _ready() -> void:
 	for passive in passives.duplicate():
@@ -21,6 +24,20 @@ func _ready() -> void:
 			push_warning("Could not activate passive '%s'. Check its strategies and owner." % passive.passive_id)
 
 func _process(delta: float) -> void:
+	if not manual_update:
+		_advance(delta)
+
+## Manually advances cooldowns and active executions. Requires manual_update to be enabled.
+func advance(delta: float) -> void:
+	if not manual_update:
+		push_warning("SkillComponent.advance() requires manual_update to be enabled.")
+		return
+	_advance(delta)
+
+func _advance(delta: float) -> void:
+	if delta <= 0.0 or _is_advancing:
+		return
+	_is_advancing = true
 	for skill_id: Variant in _cooldowns.keys():
 		var remaining := maxf(float(_cooldowns[skill_id]) - delta, 0.0)
 		if is_zero_approx(remaining):
@@ -29,6 +46,7 @@ func _process(delta: float) -> void:
 			_cooldowns[skill_id] = remaining
 	for execution: SkillExecution in _active_executions.values().duplicate():
 		execution.advance(delta)
+	_is_advancing = false
 
 func add_skill(definition: SkillDefinition) -> bool:
 	if definition == null or definition.skill_id == &"" or get_skill(definition.skill_id) != null:

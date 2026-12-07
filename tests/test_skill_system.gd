@@ -79,6 +79,8 @@ func _run() -> void:
 		return
 	if not _test_cooldown_policies(component, target):
 		return
+	if not _test_manual_update(target):
+		return
 	if not _test_shared_resource_isolation():
 		return
 
@@ -217,6 +219,42 @@ func _test_cooldown_policies(component: Node, target: Node) -> bool:
 	instant.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
 	instant_action.succeeds = true
 	if not _expect(component.call("cast", &"instant_policy_test") and component.call("is_on_cooldown", &"instant_policy_test"), "instant ON_START should apply cooldown before execution"):
+		return false
+	return true
+
+func _test_manual_update(target: Node) -> bool:
+	var definition := SkillDefinition.new()
+	definition.skill_id = &"manual_update_test"
+	definition.cast = _channel_cast(1.0, 0.5)
+	definition.cooldown = 2.0
+	definition.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
+	var action := ExampleChannelDamageAction.new()
+	action.damage_per_tick = 1.0
+	definition.actions.append(action)
+
+	var actor := ExampleCombatant.new()
+	var component = SkillComponentScript.new()
+	component.manual_update = true
+	component.skills.append(definition)
+	actor.add_child(component)
+	root.add_child(actor)
+
+	var execution: SkillExecution = component.call("start_skill", &"manual_update_test", target)
+	if not _expect(execution != null and execution.is_running, "manual update channel should start"):
+		return false
+	component.call("advance", 0.25)
+	if not _expect(is_equal_approx(execution.elapsed, 0.25) and is_equal_approx(component.call("get_remaining_cooldown", &"manual_update_test"), 1.75), "manual advance should advance executions and cooldowns together"):
+		return false
+	component.call("_process", 0.5)
+	if not _expect(is_equal_approx(execution.elapsed, 0.25) and is_equal_approx(component.call("get_remaining_cooldown", &"manual_update_test"), 1.75), "automatic processing should not double-advance while manual update is enabled"):
+		return false
+	component.call("advance", 0.75)
+	if not _expect(execution.state == SkillExecution.State.COMPLETED and execution.tick_count == 2, "manual advance should process due ticks and complete the execution"):
+		return false
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", &"manual_update_test"), 1.0), "manual advance should reduce cooldown by the same elapsed time"):
+		return false
+	component.call("advance", 1.0)
+	if not _expect(not component.call("is_on_cooldown", &"manual_update_test"), "manual advance should expire cooldowns"):
 		return false
 	return true
 

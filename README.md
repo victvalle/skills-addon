@@ -34,6 +34,8 @@ O channel não executa um tick inicial por padrão; ticks regulares começam em 
 
 `cooldown_policy` controla quando começa o cooldown: `ON_START` (início), `ON_SUCCESS` (skill instantânea bem-sucedida ou channel concluído com sucesso), `ON_FINISH` (conclusão, cancelamento ou falha) ou `ON_START_AND_FINISH` (no começo e renovado no término). Para skills instantâneas, `ON_START` aplica antes de executar; as outras políticas aplicam após sucesso, exceto `ON_FINISH`, que também aplica em falha. Para channels, `ON_SUCCESS` não aplica cooldown ao cancelar/interromper. Criar um channel enquanto outro da mesma skill está ativo é rejeitado.
 
+Por padrão, `SkillComponent` avança cooldowns e execuções automaticamente em `_process`. Para controlar o tempo manualmente (por exemplo, em simulação pausada ou passo fixo), ative `manual_update` no Inspector ou via script; então `_process` deixa de avançar o componente e você controla o tempo chamando `advance(delta)`. A chamada é ignorada com aviso se `manual_update` estiver desativado. Configure o modo antes da atualização e chame `advance` uma única vez por passo de simulação.
+
 Crie `PassiveDefinition` e configure `passive_id`, `display_name` e a lista `strategies`. Definições e configurações de cast são recursos compartilháveis; cooldowns, strategy runtime e ativações ficam nas instâncias do ator/execução.
 
 A skill inicia cooldown somente se todas as ações executarem com sucesso. Ações executam em ordem; se uma ação posterior falhar, efeitos de ações anteriores não são automaticamente revertidos. Estratégias de passiva executam em ordem e, se alguma falhar, as já ativadas são desfeitas na ordem inversa. Ao desativar uma passiva, as estratégias são desfeitas na ordem inversa.
@@ -46,6 +48,14 @@ A skill inicia cooldown somente se todas as ações executarem com sucesso. Aç�
 func attack(target: Node) -> void:
 	if not skill_component.cast(&"power_strike", target):
 		print("Skill indisponível")
+
+func _ready() -> void:
+	# Opcional: desative o avanço automático para controlar o tempo manualmente.
+	skill_component.manual_update = true
+
+func _physics_process(delta: float) -> void:
+	if skill_component.manual_update:
+		skill_component.advance(delta)
 
 func channel(target: Node) -> void:
 	var execution: SkillExecution = skill_component.start_skill(&"arcane_channel", target)
@@ -77,6 +87,7 @@ API principal:
 
 - `cast(skill_id, target = null, payload = {}) -> bool` para casts instantâneos
 - `start_skill(skill_id, target = null, payload = {}) -> SkillExecution` para casts com runtime, ou `null` se não puder começar
+- `advance(delta) -> void` avança cooldowns e execuções; requer `manual_update = true`
 - `cancel_execution(execution) -> bool` / `cancel_skill(skill_id) -> int`
 - `get_active_executions(skill_id = "") -> Array[SkillExecution]`
 - `get_skill(skill_id) -> SkillDefinition`
