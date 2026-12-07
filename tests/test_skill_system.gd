@@ -51,6 +51,9 @@ func _run() -> void:
 	component.call("_process", 1.0)
 	if not _expect(component.call("cast", &"power_strike", target), "skill should be usable after cooldown"):
 		return
+	var field_mend: SkillDefinition = component.call("get_skill", &"field_mend")
+	if not _expect(field_mend.cast is InstantSkillCast, "field_mend should resolve to the default instant cast"):
+		return
 	if not _expect(component.call("cast", &"field_mend", target), "healing skill should succeed"):
 		return
 	if not _expect(is_equal_approx(target.health, 70.0), "example heal action should restore health"):

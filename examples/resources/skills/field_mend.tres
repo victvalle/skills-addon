@@ -1,15 +1,20 @@
-[gd_resource type="Resource" script_class="SkillDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="SkillDefinition" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://addons/skill_system/resources/skill_definition.gd" id="1_skill"]
 [ext_resource type="Script" path="res://examples/strategies/example_heal_action.gd" id="2_heal"]
+[ext_resource type="Script" path="res://addons/skill_system/casts/instant_skill_cast.gd" id="3_instant_cast"]
 
 [sub_resource type="Resource" script_class="ExampleHealAction" id="HealAction_field_mend"]
 script = ExtResource("2_heal")
 amount = 20.0
+
+[sub_resource type="Resource" script_class="InstantSkillCast" id="InstantCast_field_mend"]
+script = ExtResource("3_instant_cast")
 
 [resource]
 script = ExtResource("1_skill")
 skill_id = &"field_mend"
 display_name = "Field Mend"
 cooldown = 3.0
+cast = SubResource("InstantCast_field_mend")
 actions = Array[ExtResource("2_heal")]([SubResource("HealAction_field_mend")])
