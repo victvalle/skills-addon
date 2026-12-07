@@ -1,5 +1,7 @@
 extends Node
 
+enum UpdateMode { AUTOMATIC, MANUAL }
+
 signal execution_started(skill_id: StringName, execution: SkillExecution)
 signal execution_ticked(skill_id: StringName, execution: SkillExecution, tick_index: int, elapsed: float)
 signal execution_completed(skill_id: StringName, execution: SkillExecution)
@@ -10,8 +12,8 @@ signal execution_finished(skill_id: StringName, execution: SkillExecution)
 ## Definitions are shared resources; runtime cooldowns/executions belong to this component.
 @export var skills: Array[SkillDefinition] = []
 @export var passives: Array[PassiveDefinition] = []
-## Disable automatic updates so the owner can advance this component explicitly.
-@export var manual_update: bool = false
+## Select automatic processing or explicit updates through advance().
+@export var update_mode: UpdateMode = UpdateMode.AUTOMATIC
 
 var _cooldowns: Dictionary = {}
 var _active_passives: Dictionary = {}
@@ -24,13 +26,13 @@ func _ready() -> void:
 			push_warning("Could not activate passive '%s'. Check its strategies and owner." % passive.passive_id)
 
 func _process(delta: float) -> void:
-	if not manual_update:
+	if update_mode == UpdateMode.AUTOMATIC:
 		_advance(delta)
 
-## Manually advances cooldowns and active executions. Requires manual_update to be enabled.
+## Manually advances cooldowns and active executions. Requires update_mode to be MANUAL.
 func advance(delta: float) -> void:
-	if not manual_update:
-		push_warning("SkillComponent.advance() requires manual_update to be enabled.")
+	if update_mode != UpdateMode.MANUAL:
+		push_warning("SkillComponent.advance() requires update_mode to be MANUAL.")
 		return
 	_advance(delta)
 

@@ -234,7 +234,9 @@ func _test_manual_update(target: Node) -> bool:
 
 	var actor := ExampleCombatant.new()
 	var component = SkillComponentScript.new()
-	component.manual_update = true
+	if not _expect(component.update_mode == SkillComponentScript.UpdateMode.AUTOMATIC, "automatic update mode should be the default"):
+		return false
+	component.update_mode = SkillComponentScript.UpdateMode.MANUAL
 	component.skills.append(definition)
 	actor.add_child(component)
 	root.add_child(actor)

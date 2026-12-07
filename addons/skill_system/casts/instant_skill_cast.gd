@@ -14,4 +14,3 @@ func execute_instant(definition: SkillDefinition, context: SkillContext) -> bool
 		if runtime_action == null or not runtime_action.execute(context):
 			return false
 	return true
-
