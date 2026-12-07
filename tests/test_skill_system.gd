@@ -37,6 +37,11 @@ func _run() -> void:
 
 	if not _expect(is_equal_approx(actor.get_attribute(&"strength"), 5.0), "example passive should apply its attribute bonus"):
 		return
+	var power_strike: SkillDefinition = component.call("get_skill", &"power_strike")
+	if not _expect(power_strike.cast is InstantSkillCast, "instant skill should use an instant cast resource"):
+		return
+	if not _expect(component.call("start_skill", &"power_strike", target) == null, "instant-only cast should not create a runtime execution"):
+		return
 	if not _expect(component.call("cast", &"power_strike", target), "first skill cast should succeed"):
 		return
 	if not _expect(is_equal_approx(target.health, 75.0), "example damage action should apply damage"):
@@ -82,6 +87,8 @@ func _test_channeling(component: Node, target: Node) -> bool:
 	var initial_health: float = target.health
 	var completed_count := [0]
 	component.execution_completed.connect(func(_id: StringName, _execution: SkillExecution) -> void: completed_count[0] += 1, CONNECT_ONE_SHOT)
+	if not _expect(skill.cast is ChannelSkillCast, "channel skill should own a channel cast resource"):
+		return false
 	var execution: SkillExecution = component.call("start_skill", &"arcane_channel", target)
 	if not _expect(execution != null and execution.is_running, "channel should start and return a running execution"):
 		return false
@@ -89,7 +96,7 @@ func _test_channeling(component: Node, target: Node) -> bool:
 		return false
 	if not _expect(execution.tick_count == 0, "channel should not tick immediately by default"):
 		return false
-	if not _expect(not component.call("cast", &"arcane_channel", target), "instant cast should reject a channel skill"):
+	if not _expect(not component.call("cast", &"arcane_channel", target), "cast() should reject a channel-only cast"):
 		return false
 	if not _expect(component.call("start_skill", &"arcane_channel", target) == null, "same channel should not be started twice"):
 		return false
@@ -131,10 +138,8 @@ func _test_channeling(component: Node, target: Node) -> bool:
 
 	var partial := SkillDefinition.new()
 	partial.skill_id = &"partial_channel"
-	partial.execution_mode = SkillDefinition.ExecutionMode.CHANNEL
+	partial.cast = _channel_cast(1.0, 0.6)
 	partial.cooldown = 1.0
-	partial.channel_duration = 1.0
-	partial.tick_interval = 0.6
 	partial.cooldown_policy = SkillDefinition.CooldownPolicy.ON_FINISH
 	var partial_action := ExampleChannelDamageAction.new()
 	partial.actions.append(partial_action)
@@ -151,9 +156,7 @@ func _test_channeling(component: Node, target: Node) -> bool:
 
 	var interruptible := SkillDefinition.new()
 	interruptible.skill_id = &"interruptible_channel"
-	interruptible.execution_mode = SkillDefinition.ExecutionMode.CHANNEL
-	interruptible.channel_duration = 3.0
-	interruptible.tick_interval = 1.0
+	interruptible.cast = _channel_cast(3.0, 1.0)
 	interruptible.actions.append(ExampleChannelDamageAction.new())
 	component.call("add_skill", interruptible)
 	var interrupted: SkillExecution = component.call("start_skill", &"interruptible_channel", target)
@@ -164,10 +167,8 @@ func _test_channeling(component: Node, target: Node) -> bool:
 func _test_cooldown_policies(component: Node, target: Node) -> bool:
 	var definition := SkillDefinition.new()
 	definition.skill_id = &"test_channel"
-	definition.execution_mode = SkillDefinition.ExecutionMode.CHANNEL
+	definition.cast = _channel_cast(1.0, 1.0)
 	definition.cooldown = 2.0
-	definition.channel_duration = 1.0
-	definition.tick_interval = 1.0
 	var action := ExampleChannelDamageAction.new()
 	action.damage_per_tick = 1.0
 	definition.actions.append(action)
@@ -175,14 +176,14 @@ func _test_cooldown_policies(component: Node, target: Node) -> bool:
 
 	definition.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
 	var on_start: SkillExecution = component.call("start_skill", &"test_channel", target)
-	if not _expect(on_start != null and component.call("is_on_cooldown", &"test_channel"), "ON_START cooldown should begin immediately"):
+	if not _expect(on_start != null and on_start.is_running and component.call("is_on_cooldown", &"test_channel"), "ON_START cooldown should begin immediately"):
 		return false
 	on_start.cancel()
 	component.call("_process", 2.0)
 
 	definition.cooldown_policy = SkillDefinition.CooldownPolicy.ON_FINISH
 	var on_finish: SkillExecution = component.call("start_skill", &"test_channel", target)
-	if not _expect(on_finish != null and not component.call("is_on_cooldown", &"test_channel"), "ON_FINISH should not start cooldown while channel is active"):
+	if not _expect(on_finish != null and on_finish.is_running and not component.call("is_on_cooldown", &"test_channel"), "ON_FINISH should not start cooldown while channel is active"):
 		return false
 	component.call("_process", 1.0)
 	if not _expect(on_finish.state == SkillExecution.State.COMPLETED and component.call("is_on_cooldown", &"test_channel"), "ON_FINISH should start cooldown after successful completion"):
@@ -190,7 +191,7 @@ func _test_cooldown_policies(component: Node, target: Node) -> bool:
 	component.call("_process", 2.0)
 	definition.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START_AND_FINISH
 	var both: SkillExecution = component.call("start_skill", &"test_channel", target)
-	if not _expect(both != null and component.call("is_on_cooldown", &"test_channel"), "ON_START_AND_FINISH should start cooldown immediately"):
+	if not _expect(both != null and both.is_running and component.call("is_on_cooldown", &"test_channel"), "ON_START_AND_FINISH should start cooldown immediately"):
 		return false
 	component.call("_process", 1.0)
 	if not _expect(both.state == SkillExecution.State.COMPLETED and component.call("is_on_cooldown", &"test_channel"), "ON_START_AND_FINISH should refresh cooldown after completion"):
@@ -220,9 +221,7 @@ func _test_shared_resource_isolation() -> bool:
 	var shared_action := StatefulTestAction.new()
 	var definition := SkillDefinition.new()
 	definition.skill_id = &"shared_runtime_test"
-	definition.execution_mode = SkillDefinition.ExecutionMode.CHANNEL
-	definition.channel_duration = 2.0
-	definition.tick_interval = 1.0
+	definition.cast = _channel_cast(2.0, 1.0)
 	definition.actions.append(shared_action)
 
 	var first_actor := ExampleCombatant.new()
@@ -252,10 +251,7 @@ func _test_shared_resource_isolation() -> bool:
 
 	var start_tick_definition := SkillDefinition.new()
 	start_tick_definition.skill_id = &"start_tick_test"
-	start_tick_definition.execution_mode = SkillDefinition.ExecutionMode.CHANNEL
-	start_tick_definition.channel_duration = 1.0
-	start_tick_definition.tick_interval = 0.5
-	start_tick_definition.tick_on_start = true
+	start_tick_definition.cast = _channel_cast(1.0, 0.5, true)
 	var start_tick_action := StatefulTestAction.new()
 	start_tick_definition.actions.append(start_tick_action)
 	first_component.skills.append(start_tick_definition)
@@ -266,11 +262,9 @@ func _test_shared_resource_isolation() -> bool:
 
 	var failure_definition := SkillDefinition.new()
 	failure_definition.skill_id = &"failure_channel_test"
-	failure_definition.execution_mode = SkillDefinition.ExecutionMode.CHANNEL
+	failure_definition.cast = _channel_cast(2.0, 0.5)
 	failure_definition.cooldown = 1.0
 	failure_definition.cooldown_policy = SkillDefinition.CooldownPolicy.ON_FINISH
-	failure_definition.channel_duration = 2.0
-	failure_definition.tick_interval = 0.5
 	var failure_action := StatefulTestAction.new()
 	failure_action.fail_after_ticks = 0
 	failure_definition.actions.append(failure_action)
@@ -284,6 +278,13 @@ func _test_shared_resource_isolation() -> bool:
 	if not _expect(first_component.call("is_on_cooldown", &"failure_channel_test"), "ON_FINISH should apply cooldown after failed execution"):
 		return false
 	return true
+
+func _channel_cast(duration: float, interval: float, tick_on_start: bool = false) -> ChannelSkillCast:
+	var cast := ChannelSkillCast.new()
+	cast.duration = duration
+	cast.tick_interval = interval
+	cast.tick_on_start = tick_on_start
+	return cast
 
 func _expect(condition: bool, message: String) -> bool:
 	if condition:

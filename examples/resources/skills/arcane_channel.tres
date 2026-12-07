@@ -1,20 +1,24 @@
-[gd_resource type="Resource" script_class="SkillDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="SkillDefinition" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://addons/skill_system/resources/skill_definition.gd" id="1_skill"]
 [ext_resource type="Script" path="res://examples/strategies/example_channel_damage_action.gd" id="2_channel_damage"]
+[ext_resource type="Script" path="res://addons/skill_system/casts/channel_skill_cast.gd" id="3_channel_cast"]
 
 [sub_resource type="Resource" script_class="ExampleChannelDamageAction" id="ChannelDamage_arcane_channel"]
 script = ExtResource("2_channel_damage")
 damage_per_tick = 5.0
+
+[sub_resource type="Resource" script_class="ChannelSkillCast" id="ChannelCast_arcane_channel"]
+script = ExtResource("3_channel_cast")
+duration = 2.0
+tick_interval = 0.5
+tick_on_start = false
 
 [resource]
 script = ExtResource("1_skill")
 skill_id = &"arcane_channel"
 display_name = "Arcane Channel"
 cooldown = 2.0
-execution_mode = 1
 cooldown_policy = 1
-channel_duration = 2.0
-tick_interval = 0.5
-tick_on_start = false
+cast = SubResource("ChannelCast_arcane_channel")
 actions = Array[ExtResource("2_channel_damage")]([SubResource("ChannelDamage_arcane_channel")])

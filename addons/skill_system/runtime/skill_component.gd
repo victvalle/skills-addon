@@ -69,31 +69,34 @@ func get_active_executions(skill_id: StringName = &"") -> Array[SkillExecution]:
 
 func cast(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -> bool:
 	var definition := get_skill(skill_id)
-	if definition == null or definition.execution_mode != SkillDefinition.ExecutionMode.INSTANT or is_on_cooldown(skill_id):
+	if definition == null or definition.cast == null or not definition.cast.supports_instant() or is_on_cooldown(skill_id):
 		return false
 	var actor := get_parent()
 	if actor == null:
 		return false
+	var context := SkillContext.new(actor, target, payload)
 	if _starts_cooldown(definition):
 		_apply_cooldown(definition)
-	var context := SkillContext.new(actor, target, payload)
-	var succeeded := definition.execute(context)
+	var succeeded := definition.execute_instant(context)
 	if succeeded and _starts_terminal_cooldown(definition):
 		_apply_cooldown(definition)
 	elif not succeeded and definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]:
 		_apply_cooldown(definition)
 	return succeeded
 
-## Starts a channel execution and returns its per-cast runtime handle, or null on rejection.
+## Starts a cast that provides a runtime execution and returns its handle, or null on rejection.
 func start_skill(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -> SkillExecution:
 	var definition := get_skill(skill_id)
-	if definition == null or definition.execution_mode != SkillDefinition.ExecutionMode.CHANNEL or is_on_cooldown(skill_id) or is_skill_active(skill_id):
+	if definition == null or definition.cast == null or not definition.cast.supports_execution() or definition.cast.creates_instant_execution() or is_on_cooldown(skill_id) or is_skill_active(skill_id):
 		return null
 	var actor := get_parent()
 	if actor == null:
 		return null
 
-	var execution := SkillExecution.new(definition, SkillContext.new(actor, target, payload))
+	var execution := definition.create_execution(SkillContext.new(actor, target, payload))
+	if execution == null:
+		return null
+	execution.definition = definition.duplicate(true) as SkillDefinition
 	if execution.definition == null:
 		return null
 	execution.ticked.connect(_on_execution_ticked.bind(skill_id, execution))
@@ -104,11 +107,16 @@ func start_skill(skill_id: StringName, target: Node = null, payload: Dictionary 
 	if not execution.begin():
 		return null
 
-	_active_executions[execution.get_instance_id()] = execution
 	if _starts_cooldown(definition):
 		_apply_cooldown(definition)
-	execution_started.emit(skill_id, execution)
-	execution.tick_at_start()
+	if execution.is_running:
+		_active_executions[execution.get_instance_id()] = execution
+		execution_started.emit(skill_id, execution)
+		execution.tick_at_start()
+	elif execution.state == SkillExecution.State.COMPLETED and _starts_terminal_cooldown(definition):
+		_apply_cooldown(definition)
+	elif execution.state == SkillExecution.State.FAILED and definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]:
+		_apply_cooldown(definition)
 	return execution
 
 func cancel_execution(execution: SkillExecution) -> bool:

@@ -1,15 +1,20 @@
-[gd_resource type="Resource" script_class="SkillDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="SkillDefinition" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://addons/skill_system/resources/skill_definition.gd" id="1_skill"]
 [ext_resource type="Script" path="res://examples/strategies/example_damage_action.gd" id="2_damage"]
+[ext_resource type="Script" path="res://addons/skill_system/casts/instant_skill_cast.gd" id="3_instant_cast"]
 
 [sub_resource type="Resource" script_class="ExampleDamageAction" id="DamageAction_power_strike"]
 script = ExtResource("2_damage")
 amount = 25.0
+
+[sub_resource type="Resource" script_class="InstantSkillCast" id="InstantCast_power_strike"]
+script = ExtResource("3_instant_cast")
 
 [resource]
 script = ExtResource("1_skill")
 skill_id = &"power_strike"
 display_name = "Power Strike"
 cooldown = 1.0
+cast = SubResource("InstantCast_power_strike")
 actions = Array[ExtResource("2_damage")]([SubResource("DamageAction_power_strike")])
