@@ -1,23 +1,34 @@
 # Reusable Skill System (Godot 4.7)
 
-Addon resource-based para compor skills e passives reutilizáveis com os padrões **Composition** e **Strategy**. Cada ator recebe seu próprio `SkillComponent`; definições e estratégias podem ser compartilhadas como recursos `.tres` sem compartilhar cooldowns nem estado de ativação.
+Núcleo resource-based para compor skills e passivas reutilizáveis com **Composition** e **Strategy**, sem impor APIs de combate, saúde ou atributos ao projeto consumidor.
+
+## O que é núcleo e o que é exemplo
+
+`addons/skill_system/` contém somente as abstrações genéricas:
+
+- `SkillDefinition`: compõe uma sequência ordenada de `SkillAction`.
+- `PassiveDefinition`: compõe `PassiveStrategy` reversíveis, com rollback na falha.
+- `SkillComponent`: catálogo por ator, execução, cooldowns e ciclo de vida das passivas.
+- `SkillContext`: contexto comum com `source`, `target` e `payload`.
+- `SkillAction` e `PassiveStrategy`: pontos de extensão para as estratégias do consumidor.
+
+`examples/` contém estratégias concretas e conteúdo didático, não dependências do addon. `ExampleDamageAction` requer que o alvo implemente `take_damage(amount)`, `ExampleHealAction` requer `heal(amount)`, e `ExampleAttributeBonusStrategy` requer `set_attribute_modifier(token, attribute, amount)` e `remove_attribute_modifier(token, attribute)` na fonte. O `ExampleCombatant` implementa esses contratos apenas para demonstração. Adapte ou substitua essas estratégias conforme as APIs do seu jogo.
 
 ## Instalação
 
-1. Copie `addons/skill_system/` para seu projeto Godot.
-2. Ative **Project > Project Settings > Plugins > Reusable Skill System**.
-3. Adicione `SkillComponent` ao nó do ator e configure suas listas de skills/passives.
-4. Para passivas de atributos, adicione também um nó `SkillStats` filho do ator.
+Copie apenas `addons/skill_system/` para o projeto Godot consumidor e ative **Project > Project Settings > Plugins > Reusable Skill System**. Adicione um `SkillComponent` ao nó do ator e configure suas listas de skills/passivas. O componente também pode ser instanciado via script sem ativar o plugin.
 
-O projeto de exemplo ativa o plugin automaticamente. O addon também pode ser usado por scripts sem ativar o plugin; os scripts ficam em `res://addons/skill_system/`.
+Para usar os recursos `.tres` da demonstração, copie também `examples/` e adapte o ator/contratos conforme necessário. Os `.tres` de exemplo referenciam classes/scripts em `examples/` e não fazem parte das dependências do núcleo.
 
-## Criar recursos
+## Criar estratégias do consumidor
 
-Crie um `SkillDefinition` em **New Resource** e defina `skill_id`, `display_name`, `cooldown` e a lista ordenada `actions`. Cada ação é uma estratégia `SkillAction`; o addon inclui `DamageAction` e `HealAction`. Um `DamageAction` envia `take_damage(amount)` ao alvo e um `HealAction` envia `heal(amount)`. Assim, o ator alvo implementa apenas os métodos que a ação utilizada requer.
+Uma ação implementa `SkillAction.execute(context) -> bool`. Por exemplo, uma ação específica do jogo poderia chamar o sistema de habilidades do ator, criar um projétil ou aplicar um status — o addon não decide qual API deve existir.
 
-Para uma passiva, crie `PassiveDefinition` e adicione estratégias à lista `strategies`. `StatModifierStrategy` ajusta um atributo do nó `SkillStats` indicado por `stats_path` (por padrão, filho direto chamado `SkillStats`). Os modificadores são identificados por tokens únicos e removidos ao desativar a passiva, sem sobrescrever valor base ou modificadores de outras passivas.
+Uma passiva implementa `PassiveStrategy.activate(context, token) -> bool` e `deactivate(context, token)`. Use o `token` recebido para identificar apenas os efeitos aplicados por aquela ativação e removê-los ao desativar; isso evita interferir em valores base e em outras passivas.
 
-Uma ação de skill falha se não encontrar o alvo/método esperado. O skill só inicia cooldown depois que todas as ações tiverem sucesso. As ações executam na ordem configurada; ações anteriores não são revertidas se uma ação posterior falhar. Passivas aplicam as estratégias em ordem; em caso de falha, as estratégias já ativadas são desfeitas na ordem inversa.
+Crie `SkillDefinition` em **New Resource** e configure `skill_id`, `display_name`, `cooldown` e a lista ordenada `actions`. Crie `PassiveDefinition` e configure `passive_id`, `display_name` e a lista `strategies`. Ambos são recursos compartilháveis; cooldowns e ativações ficam no `SkillComponent` de cada ator.
+
+A skill inicia cooldown somente se todas as ações executarem com sucesso. Ações executam em ordem; se uma ação posterior falhar, efeitos de ações anteriores não são automaticamente revertidos. Estratégias de passiva executam em ordem e, se alguma falhar, as já ativadas são desfeitas na ordem inversa. Ao desativar uma passiva, as estratégias são desfeitas na ordem inversa.
 
 ## Usar em código
 
@@ -45,9 +56,8 @@ API principal:
 - `add_skill(definition) -> bool` / `remove_skill(skill_id) -> bool`
 - `is_on_cooldown(skill_id) -> bool` / `get_remaining_cooldown(skill_id) -> float`
 - `add_passive(definition) -> bool` / `remove_passive(passive_id) -> bool`
-- `SkillStats.get_stat(stat) -> float` / `set_base_stat(stat, value)`
 
-`payload` é um `Dictionary` livre disponível em `SkillContext` para estratégias customizadas. Implemente `SkillAction.execute(context)` ou `PassiveStrategy.activate(context, token)` e `deactivate(context, token)` para adicionar comportamentos. `SkillContext` expõe `source`, `target` e `payload`.
+O `payload` é um `Dictionary` livre disponível às estratégias por `SkillContext`. Os exemplos de skills/passivas estão em `examples/resources/skills/` e `examples/resources/passives/`.
 
 ## Testes
 
@@ -55,8 +65,7 @@ Com Godot 4.7 instalado, na raiz deste projeto:
 
 ```sh
 godot --headless --path . --editor --quit
-
 godot --headless --path . --script res://tests/test_skill_system.gd
 ```
 
-O teste valida skills de dano/cura, cooldown, aplicação e remoção de passiva.
+O teste usa o conteúdo em `examples/` e valida dano/cura, cooldown, aplicação/remoção de passivas e composição de múltiplas estratégias.

@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="PassiveDefinition" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://addons/skill_system/resources/passive_definition.gd" id="1_passive"]
+[ext_resource type="Script" path="res://examples/strategies/example_attribute_bonus_strategy.gd" id="2_attribute_bonus"]
+
+[sub_resource type="Resource" script_class="ExampleDamageBonusStrategy" id="DamageBonus_veteran"]
+script = ExtResource("2_attribute_bonus")
+attribute = &"strength"
+amount = 1.0
+
+[sub_resource type="Resource" script_class="ExampleAgilityBonusStrategy" id="AgilityBonus_veteran"]
+script = ExtResource("2_attribute_bonus")
+attribute = &"agility"
+amount = 1.0
+
+[resource]
+script = ExtResource("1_passive")
+passive_id = &"veteran"
+display_name = "Veteran"
+strategies = Array[ExtResource("2_attribute_bonus")]([SubResource("DamageBonus_veteran"), SubResource("AgilityBonus_veteran")])

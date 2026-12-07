@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="PassiveDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://addons/skill_system/resources/passive_definition.gd" id="1_passive"]
+[ext_resource type="Script" path="res://examples/strategies/example_attribute_bonus_strategy.gd" id="2_attribute_bonus"]
+
+[sub_resource type="Resource" script_class="ExampleAttributeBonusStrategy" id="AttributeBonus_iron_will"]
+script = ExtResource("2_attribute_bonus")
+attribute = &"strength"
+amount = 2.0
+
+[resource]
+script = ExtResource("1_passive")
+passive_id = &"iron_will"
+display_name = "Iron Will"
+strategies = Array[ExtResource("2_attribute_bonus")]([SubResource("AttributeBonus_iron_will")])

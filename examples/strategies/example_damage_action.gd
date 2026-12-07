@@ -1,6 +1,7 @@
-class_name DamageAction
+class_name ExampleDamageAction
 extends SkillAction
 
+## Example only: expects the target to implement take_damage(amount).
 @export_range(0.0, 100000.0, 0.1, "or_greater") var amount: float = 10.0
 
 func execute(context: SkillContext) -> bool:
