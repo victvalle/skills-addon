@@ -79,6 +79,8 @@ func _run() -> void:
 		return
 	if not _test_cooldown_policies(component, target):
 		return
+	if not _test_cooldown_reduction(target):
+		return
 	if not _test_manual_update(target):
 		return
 	if not _test_shared_resource_isolation():
@@ -220,6 +222,60 @@ func _test_cooldown_policies(component: Node, target: Node) -> bool:
 	instant_action.succeeds = true
 	if not _expect(component.call("cast", &"instant_policy_test") and component.call("is_on_cooldown", &"instant_policy_test"), "instant ON_START should apply cooldown before execution"):
 		return false
+	return true
+
+func _test_cooldown_reduction(target: Node) -> bool:
+	var actor := ExampleCombatant.new()
+	var component = SkillComponentScript.new()
+	root.add_child(actor)
+	actor.add_child(component)
+
+	var first := SkillDefinition.new()
+	first.skill_id = &"cooldown_reduce_first"
+	first.cooldown = 5.0
+	first.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
+	first.actions.append(InstantTestAction.new())
+	component.skills.append(first)
+
+	var second := SkillDefinition.new()
+	second.skill_id = &"cooldown_reduce_second"
+	second.cooldown = 3.0
+	second.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
+	second.actions.append(InstantTestAction.new())
+	component.skills.append(second)
+
+	var channel := SkillDefinition.new()
+	channel.skill_id = &"cooldown_reduce_channel"
+	channel.cast = _channel_cast(4.0, 1.0)
+	channel.cooldown = 10.0
+	channel.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
+	channel.actions.append(ExampleChannelDamageAction.new())
+	component.skills.append(channel)
+
+	if not _expect(component.call("cast", first.skill_id) and component.call("cast", second.skill_id), "instant skills should start cooldowns for reduction tests"):
+		return false
+	var execution: SkillExecution = component.call("start_skill", channel.skill_id, target)
+	if not _expect(execution != null and execution.is_running, "channel should start for cooldown reduction test"):
+		return false
+	if not _expect(component.call("reduce_cooldown", first.skill_id, 2.0), "single cooldown should be reducible"):
+		return false
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", first.skill_id), 3.0) and is_equal_approx(component.call("get_remaining_cooldown", second.skill_id), 3.0), "single cooldown reduction should leave other cooldowns unchanged"):
+		return false
+	if not _expect(is_equal_approx(execution.elapsed, 0.0), "reducing cooldowns should not advance active executions"):
+		return false
+	if not _expect(component.call("reduce_cooldowns", 2.0) == 3, "global cooldown reduction should report the number of cooldowns reduced"):
+		return false
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", first.skill_id), 1.0) and is_equal_approx(component.call("get_remaining_cooldown", second.skill_id), 1.0) and is_equal_approx(component.call("get_remaining_cooldown", channel.skill_id), 8.0), "global cooldown reduction should reduce every addon-managed cooldown"):
+		return false
+	if not _expect(component.call("reduce_cooldown", &"missing_cooldown", 1.0) == false, "reducing a missing cooldown should return false"):
+		return false
+	if not _expect(component.call("reduce_cooldowns", 0.0) == 0 and component.call("reduce_cooldowns", -1.0) == 0, "non-positive cooldown reduction should be ignored"):
+		return false
+	if not _expect(component.call("reduce_cooldowns", 10.0) == 3, "large reduction should clear all active cooldowns"):
+		return false
+	if not _expect(not component.call("is_on_cooldown", first.skill_id) and not component.call("is_on_cooldown", second.skill_id) and not component.call("is_on_cooldown", channel.skill_id), "fully reduced cooldowns should be removed"):
+		return false
+	execution.cancel()
 	return true
 
 func _test_manual_update(target: Node) -> bool:

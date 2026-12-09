@@ -77,6 +77,30 @@ func is_on_cooldown(skill_id: StringName) -> bool:
 func get_remaining_cooldown(skill_id: StringName) -> float:
 	return float(_cooldowns.get(skill_id, 0.0))
 
+## Reduces one active cooldown without advancing executions. Returns false if no cooldown was reduced.
+func reduce_cooldown(skill_id: StringName, seconds: float) -> bool:
+	if not is_finite(seconds) or seconds <= 0.0 or not _cooldowns.has(skill_id):
+		return false
+	_reduce_cooldown(skill_id, seconds)
+	return true
+
+## Reduces all active cooldowns without advancing executions. Returns the number of cooldowns reduced.
+func reduce_cooldowns(seconds: float) -> int:
+	if not is_finite(seconds) or seconds <= 0.0:
+		return 0
+	var reduced_count := 0
+	for skill_id: Variant in _cooldowns.keys():
+		_reduce_cooldown(skill_id, seconds)
+		reduced_count += 1
+	return reduced_count
+
+func _reduce_cooldown(skill_id: StringName, seconds: float) -> void:
+	var remaining := maxf(float(_cooldowns[skill_id]) - seconds, 0.0)
+	if is_zero_approx(remaining):
+		_cooldowns.erase(skill_id)
+	else:
+		_cooldowns[skill_id] = remaining
+
 func is_skill_active(skill_id: StringName) -> bool:
 	return not get_active_executions(skill_id).is_empty()
 

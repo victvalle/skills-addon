@@ -96,6 +96,8 @@ API principal:
 - `get_skill(skill_id) -> SkillDefinition`
 - `add_skill(definition) -> bool` / `remove_skill(skill_id) -> bool`
 - `is_on_cooldown(skill_id) -> bool` / `get_remaining_cooldown(skill_id) -> float`
+- `reduce_cooldown(skill_id, seconds) -> bool` reduz um cooldown sem avançar execuções
+- `reduce_cooldowns(seconds) -> int` reduz todos os cooldowns controlados pelo addon e retorna quantos foram afetados
 - `add_passive(definition) -> bool` / `remove_passive(passive_id) -> bool`
 
 O `payload` é um `Dictionary` livre disponível às estratégias por `SkillContext`. `SkillExecution` emite `ticked`, `completed`, `cancelled`, `failed` e `finished`; `SkillComponent` emite `execution_started`, `execution_ticked`, `execution_completed`, `execution_cancelled`, `execution_failed` e `execution_finished`, incluindo o ID da skill. `cast()` executa um cast instantâneo sem retornar o handle; use `start_skill()` para obter o runtime e observar sinais em qualquer cast que crie execução. Remover uma skill ou tirar o componente da árvore cancela suas execuções ativas. Os exemplos de skills/passivas estão em `examples/resources/skills/` e `examples/resources/passives/`, incluindo `Arcane Channel`.
