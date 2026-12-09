@@ -16,6 +16,7 @@ signal execution_finished(skill_id: StringName, execution: SkillExecution)
 @export var update_mode: UpdateMode = UpdateMode.AUTOMATIC
 
 var _cooldowns: Dictionary = {}
+var _paused_cooldowns: Dictionary = {}
 var _active_passives: Dictionary = {}
 var _active_executions: Dictionary = {}
 var _is_advancing: bool = false
@@ -41,9 +42,12 @@ func _advance(delta: float) -> void:
 		return
 	_is_advancing = true
 	for skill_id: Variant in _cooldowns.keys():
+		if _paused_cooldowns.has(skill_id):
+			continue
 		var remaining := maxf(float(_cooldowns[skill_id]) - delta, 0.0)
 		if is_zero_approx(remaining):
 			_cooldowns.erase(skill_id)
+			_paused_cooldowns.erase(skill_id)
 		else:
 			_cooldowns[skill_id] = remaining
 	for execution: SkillExecution in _active_executions.values().duplicate():
@@ -63,6 +67,7 @@ func remove_skill(skill_id: StringName) -> bool:
 	cancel_skill(skill_id)
 	skills.erase(definition)
 	_cooldowns.erase(skill_id)
+	_paused_cooldowns.erase(skill_id)
 	return true
 
 func get_skill(skill_id: StringName) -> SkillDefinition:
@@ -76,6 +81,37 @@ func is_on_cooldown(skill_id: StringName) -> bool:
 
 func get_remaining_cooldown(skill_id: StringName) -> float:
 	return float(_cooldowns.get(skill_id, 0.0))
+
+## Applies the configured cooldown without executing the skill.
+func apply_cooldown(skill_id: StringName) -> bool:
+	var definition := get_skill(skill_id)
+	if definition == null or not is_finite(definition.cooldown) or definition.cooldown <= 0.0:
+		return false
+	return set_cooldown(skill_id, definition.cooldown)
+
+## Sets a skill's remaining cooldown. A non-positive duration clears it.
+func set_cooldown(skill_id: StringName, seconds: float) -> bool:
+	if get_skill(skill_id) == null or not is_finite(seconds):
+		return false
+	if seconds <= 0.0:
+		_cooldowns.erase(skill_id)
+		_paused_cooldowns.erase(skill_id)
+	else:
+		_cooldowns[skill_id] = seconds
+	return true
+
+## Pauses or resumes a skill's cooldown timer without affecting active executions.
+func set_cooldown_paused(skill_id: StringName, paused: bool) -> bool:
+	if get_skill(skill_id) == null or not _cooldowns.has(skill_id):
+		return false
+	if paused:
+		_paused_cooldowns[skill_id] = true
+	else:
+		_paused_cooldowns.erase(skill_id)
+	return true
+
+func is_cooldown_paused(skill_id: StringName) -> bool:
+	return _paused_cooldowns.has(skill_id)
 
 ## Reduces one active cooldown without advancing executions. Returns false if no cooldown was reduced.
 func reduce_cooldown(skill_id: StringName, seconds: float) -> bool:
@@ -98,6 +134,7 @@ func _reduce_cooldown(skill_id: StringName, seconds: float) -> void:
 	var remaining := maxf(float(_cooldowns[skill_id]) - seconds, 0.0)
 	if is_zero_approx(remaining):
 		_cooldowns.erase(skill_id)
+		_paused_cooldowns.erase(skill_id)
 	else:
 		_cooldowns[skill_id] = remaining
 

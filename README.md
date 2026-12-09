@@ -34,6 +34,8 @@ O channel não executa um tick inicial por padrão; ticks regulares começam em 
 
 `cooldown_policy` controla quando começa o cooldown: `ON_START` (início), `ON_SUCCESS` (skill instantânea bem-sucedida ou channel concluído com sucesso), `ON_FINISH` (conclusão, cancelamento ou falha) ou `ON_START_AND_FINISH` (no começo e renovado no término). Para skills instantâneas, `ON_START` aplica antes de executar; as outras políticas aplicam após sucesso, exceto `ON_FINISH`, que também aplica em falha. Para channels, `ON_SUCCESS` não aplica cooldown ao cancelar/interromper. Criar um channel enquanto outro da mesma skill está ativo é rejeitado.
 
+Cooldowns também podem ser controlados sem executar a skill: `apply_cooldown(skill_id)` usa a duração configurada na definição; `set_cooldown(skill_id, seconds)` define um tempo específico ou limpa o timer com valor não positivo. `set_cooldown_paused(skill_id, true/false)` pausa/retoma a contagem de um cooldown ativo sem pausar execuções. A pausa afeta apenas o avanço automático/manual do timer; reduções explícitas continuam funcionando. Ao limpar/expirar um cooldown ou remover a skill, o estado de pausa também é limpo.
+
 Por padrão, `SkillComponent` avança cooldowns e execuções automaticamente em `_process` (`UpdateMode.AUTOMATIC`). Para controlar o tempo manualmente (por exemplo, em simulação pausada ou passo fixo), defina `update_mode` como `UpdateMode.MANUAL`; então `_process` deixa de avançar o componente e você controla o tempo chamando `advance(delta)`. A chamada é ignorada com aviso se o modo não for manual. Configure o modo antes da atualização e chame `advance` uma única vez por passo de simulação.
 
 Crie `PassiveDefinition` e configure `passive_id`, `display_name` e a lista `strategies`. Definições e configurações de cast são recursos compartilháveis; cooldowns, strategy runtime e ativações ficam nas instâncias do ator/execução.
@@ -96,6 +98,9 @@ API principal:
 - `get_skill(skill_id) -> SkillDefinition`
 - `add_skill(definition) -> bool` / `remove_skill(skill_id) -> bool`
 - `is_on_cooldown(skill_id) -> bool` / `get_remaining_cooldown(skill_id) -> float`
+- `apply_cooldown(skill_id) -> bool` aplica o cooldown configurado sem executar a skill
+- `set_cooldown(skill_id, seconds) -> bool` define o tempo restante ou limpa o cooldown se `seconds <= 0`
+- `set_cooldown_paused(skill_id, paused) -> bool` pausa/retoma um cooldown ativo; `is_cooldown_paused(skill_id) -> bool` consulta o estado
 - `reduce_cooldown(skill_id, seconds) -> bool` reduz um cooldown sem avançar execuções
 - `reduce_cooldowns(seconds) -> int` reduz todos os cooldowns controlados pelo addon e retorna quantos foram afetados
 - `add_passive(definition) -> bool` / `remove_passive(passive_id) -> bool`

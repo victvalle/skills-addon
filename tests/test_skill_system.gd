@@ -81,6 +81,8 @@ func _run() -> void:
 		return
 	if not _test_cooldown_reduction(target):
 		return
+	if not _test_cooldown_controls():
+		return
 	if not _test_manual_update(target):
 		return
 	if not _test_shared_resource_isolation():
@@ -276,6 +278,54 @@ func _test_cooldown_reduction(target: Node) -> bool:
 	if not _expect(not component.call("is_on_cooldown", first.skill_id) and not component.call("is_on_cooldown", second.skill_id) and not component.call("is_on_cooldown", channel.skill_id), "fully reduced cooldowns should be removed"):
 		return false
 	execution.cancel()
+	return true
+
+func _test_cooldown_controls() -> bool:
+	var actor := ExampleCombatant.new()
+	var component = SkillComponentScript.new()
+	root.add_child(actor)
+	actor.add_child(component)
+
+	var definition := SkillDefinition.new()
+	definition.skill_id = &"cooldown_controls_test"
+	definition.cooldown = 5.0
+	definition.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
+	definition.actions.append(InstantTestAction.new())
+	component.skills.append(definition)
+
+	if not _expect(component.call("apply_cooldown", definition.skill_id), "configured cooldown should be applicable without casting"):
+		return false
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", definition.skill_id), 5.0), "apply_cooldown should use the skill's configured duration"):
+		return false
+	if not _expect(not component.call("cast", definition.skill_id), "applying cooldown should not cast the skill and should block use"):
+		return false
+	if not _expect(component.call("set_cooldown_paused", definition.skill_id, true) and component.call("is_cooldown_paused", definition.skill_id), "skill cooldown should be pausable"):
+		return false
+	component.call("_process", 2.0)
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", definition.skill_id), 5.0), "paused cooldown should not decrease automatically"):
+		return false
+	if not _expect(component.call("reduce_cooldown", definition.skill_id, 1.0), "explicit reductions should work while the cooldown is paused"):
+		return false
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", definition.skill_id), 4.0), "paused cooldown should accept explicit reduction"):
+		return false
+	if not _expect(component.call("set_cooldown", definition.skill_id, 7.0), "cooldown should be directly configurable"):
+		return false
+	component.call("_process", 1.0)
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", definition.skill_id), 7.0), "setting cooldown should preserve the paused state"):
+		return false
+	if not _expect(component.call("set_cooldown_paused", definition.skill_id, false) and not component.call("is_cooldown_paused", definition.skill_id), "skill cooldown should be resumable"):
+		return false
+	component.call("_process", 2.0)
+	if not _expect(is_equal_approx(component.call("get_remaining_cooldown", definition.skill_id), 5.0), "resumed cooldown should decrease automatically"):
+		return false
+	if not _expect(component.call("set_cooldown", definition.skill_id, 0.0) and not component.call("is_on_cooldown", definition.skill_id), "setting a non-positive cooldown should clear it"):
+		return false
+	if not _expect(not component.call("apply_cooldown", &"missing_cooldown") and not component.call("set_cooldown", &"missing_cooldown", 2.0) and not component.call("set_cooldown_paused", &"missing_cooldown", true), "cooldown controls should reject unknown skills"):
+		return false
+	if not _expect(component.call("set_cooldown", definition.skill_id, 2.0) and component.call("set_cooldown_paused", definition.skill_id, true), "cooldown should pause before removal test"):
+		return false
+	if not _expect(component.call("remove_skill", definition.skill_id) and not component.call("is_cooldown_paused", definition.skill_id), "removing a skill should clear its paused cooldown state"):
+		return false
 	return true
 
 func _test_manual_update(target: Node) -> bool:
