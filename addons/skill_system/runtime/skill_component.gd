@@ -1,3 +1,4 @@
+class_name SkillComponent
 extends Node
 
 enum UpdateMode { AUTOMATIC, MANUAL }
@@ -159,7 +160,8 @@ func cast(skill_id: StringName, target: Node = null, payload: Dictionary = {}) -
 	if _starts_cooldown(definition):
 		_apply_cooldown(definition)
 	var succeeded := definition.execute_instant(context)
-	if succeeded and _starts_terminal_cooldown(definition):
+	var had_successful_actions := context._has_successful_actions()
+	if (succeeded or had_successful_actions) and _starts_terminal_cooldown(definition):
 		_apply_cooldown(definition)
 	elif not succeeded and definition.cooldown_policy in [SkillDefinition.CooldownPolicy.ON_FINISH, SkillDefinition.CooldownPolicy.ON_START_AND_FINISH]:
 		_apply_cooldown(definition)

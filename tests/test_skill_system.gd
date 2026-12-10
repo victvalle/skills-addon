@@ -24,7 +24,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var actor := ExampleCombatant.new()
-	var component = SkillComponentScript.new()
+	var component: SkillComponent = SkillComponent.new()
 	component.skills.append(load("res://examples/resources/skills/power_strike.tres"))
 	component.skills.append(load("res://examples/resources/skills/field_mend.tres"))
 	component.skills.append(load("res://examples/resources/skills/arcane_channel.tres"))
@@ -37,12 +37,12 @@ func _run() -> void:
 
 	if not _expect(is_equal_approx(actor.get_attribute(&"strength"), 5.0), "example passive should apply its attribute bonus"):
 		return
-	var power_strike: SkillDefinition = component.call("get_skill", &"power_strike")
+	var power_strike: SkillDefinition = component.get_skill(&"power_strike")
 	if not _expect(power_strike.cast is InstantSkillCast, "instant skill should use an instant cast resource"):
 		return
-	if not _expect(component.call("start_skill", &"power_strike", target) == null, "instant-only cast should not create a runtime execution"):
+	if not _expect(component.start_skill(&"power_strike", target) == null, "instant-only cast should not create a runtime execution"):
 		return
-	if not _expect(component.call("cast", &"power_strike", target), "first skill cast should succeed"):
+	if not _expect(component.cast(&"power_strike", target), "first skill cast should succeed"):
 		return
 	if not _expect(is_equal_approx(target.health, 75.0), "example damage action should apply damage"):
 		return
@@ -78,6 +78,8 @@ func _run() -> void:
 	if not _test_channeling(component, target):
 		return
 	if not _test_cooldown_policies(component, target):
+		return
+	if not _test_partial_action_failure(component, target):
 		return
 	if not _test_cooldown_reduction(target):
 		return
@@ -223,6 +225,44 @@ func _test_cooldown_policies(component: Node, target: Node) -> bool:
 	instant.cooldown_policy = SkillDefinition.CooldownPolicy.ON_START
 	instant_action.succeeds = true
 	if not _expect(component.call("cast", &"instant_policy_test") and component.call("is_on_cooldown", &"instant_policy_test"), "instant ON_START should apply cooldown before execution"):
+		return false
+	return true
+
+func _test_partial_action_failure(component: SkillComponent, target: Node) -> bool:
+	var definition := SkillDefinition.new()
+	definition.skill_id = &"partial_instant_action_test"
+	definition.cooldown = 3.0
+	var damage := ExampleDamageAction.new()
+	damage.amount = 7.0
+	var failure := InstantTestAction.new()
+	failure.succeeds = false
+	definition.actions.append(damage)
+	definition.actions.append(failure)
+	if not _expect(component.add_skill(definition), "partial action test skill should be added"):
+		return false
+
+	var health_before: float = target.health
+	if not _expect(not component.cast(definition.skill_id, target), "cast should report failure when a later action fails"):
+		return false
+	if not _expect(is_equal_approx(target.health, health_before - damage.amount), "earlier successful action effect should remain applied"):
+		return false
+	if not _expect(component.is_on_cooldown(definition.skill_id), "partial action success should still start the ON_SUCCESS cooldown"):
+		return false
+	component._process(definition.cooldown)
+
+	var first_failure := SkillDefinition.new()
+	first_failure.skill_id = &"first_action_failure_test"
+	first_failure.cooldown = 3.0
+	var immediate_failure := InstantTestAction.new()
+	immediate_failure.succeeds = false
+	first_failure.actions.append(immediate_failure)
+	first_failure.actions.append(damage)
+	if not _expect(component.add_skill(first_failure), "first action failure test skill should be added"):
+		return false
+	health_before = target.health
+	if not _expect(not component.cast(first_failure.skill_id, target), "cast should fail when its first action fails"):
+		return false
+	if not _expect(is_equal_approx(target.health, health_before) and not component.is_on_cooldown(first_failure.skill_id), "failure before any successful action should not apply ON_SUCCESS cooldown"):
 		return false
 	return true
 

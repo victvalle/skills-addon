@@ -32,7 +32,7 @@ Crie `SkillDefinition` em **New Resource** e configure `skill_id`, `display_name
 
 O channel não executa um tick inicial por padrão; ticks regulares começam em `tick_interval`, e todos os ticks vencidos são processados ao atualizar, mesmo se um frame demorar. A duração é limitada exatamente, sem tick final extra quando o intervalo não divide a duração.
 
-`cooldown_policy` controla quando começa o cooldown: `ON_START` (início), `ON_SUCCESS` (skill instantânea bem-sucedida ou channel concluído com sucesso), `ON_FINISH` (conclusão, cancelamento ou falha) ou `ON_START_AND_FINISH` (no começo e renovado no término). Para skills instantâneas, `ON_START` aplica antes de executar; as outras políticas aplicam após sucesso, exceto `ON_FINISH`, que também aplica em falha. Para channels, `ON_SUCCESS` não aplica cooldown ao cancelar/interromper. Criar um channel enquanto outro da mesma skill está ativo é rejeitado.
+`cooldown_policy` controla quando começa o cooldown: `ON_START` (início), `ON_SUCCESS` (skill instantânea bem-sucedida ou channel concluído com sucesso), `ON_FINISH` (conclusão, cancelamento ou falha) ou `ON_START_AND_FINISH` (no começo e renovado no término). Para skills instantâneas, `ON_START` aplica antes de executar; `ON_SUCCESS` aplica após sucesso completo e também se uma ação posterior falhar depois de uma ou mais ações terem retornado sucesso; nesse caso `cast()` retorna `false`, mas o cooldown evita que efeitos parciais fiquem sem custo. `ON_FINISH` também aplica em falha. Para channels, `ON_SUCCESS` não aplica cooldown ao cancelar/interromper. Criar um channel enquanto outro da mesma skill está ativo é rejeitado.
 
 Cooldowns também podem ser controlados sem executar a skill: `apply_cooldown(skill_id)` usa a duração configurada na definição; `set_cooldown(skill_id, seconds)` define um tempo específico ou limpa o timer com valor não positivo. `set_cooldown_paused(skill_id, true/false)` pausa/retoma a contagem de um cooldown ativo sem pausar execuções. A pausa afeta apenas o avanço automático/manual do timer; reduções explícitas continuam funcionando. Ao limpar/expirar um cooldown ou remover a skill, o estado de pausa também é limpo.
 
@@ -40,14 +40,12 @@ Por padrão, `SkillComponent` avança cooldowns e execuções automaticamente em
 
 Crie `PassiveDefinition` e configure `passive_id`, `display_name` e a lista `strategies`. Definições e configurações de cast são recursos compartilháveis; cooldowns, strategy runtime e ativações ficam nas instâncias do ator/execução.
 
-A skill inicia cooldown somente se todas as ações executarem com sucesso. Ações executam em ordem; se uma ação posterior falhar, efeitos de ações anteriores não são automaticamente revertidos. Estratégias de passiva executam em ordem e, se alguma falhar, as já ativadas são desfeitas na ordem inversa. Ao desativar uma passiva, as estratégias são desfeitas na ordem inversa.
+Ações instantâneas executam em ordem. Se uma ação posterior falhar depois de uma anterior ter retornado sucesso, o efeito anterior não é revertido e o cooldown `ON_SUCCESS` ainda é aplicado; `cast()` informa a falha retornando `false`. Se a primeira ação falhar, nenhum cooldown `ON_SUCCESS` é aplicado. Uma ação deve retornar `false` antes de produzir efeitos que não possa reverter, pois o addon não consegue desfazer efeitos arbitrários do consumidor. Estratégias de passiva executam em ordem e, se alguma falhar, as já ativadas são desfeitas na ordem inversa. Ao desativar uma passiva, as estratégias são desfeitas na ordem inversa.
 
 ## Usar em código
 
 ```gdscript
-const SkillComponentScript = preload("res://addons/skill_system/runtime/skill_component.gd")
-
-@onready var skill_component: Node = $SkillComponent
+@onready var skill_component: SkillComponent = $SkillComponent
 
 func attack(target: Node) -> void:
 	if not skill_component.cast(&"power_strike", target):
@@ -55,10 +53,10 @@ func attack(target: Node) -> void:
 
 func _ready() -> void:
 	# Opcional: selecione o avanço manual para controlar o tempo explicitamente.
-	skill_component.update_mode = SkillComponentScript.UpdateMode.MANUAL
+	skill_component.update_mode = SkillComponent.UpdateMode.MANUAL
 
 func _physics_process(delta: float) -> void:
-	if skill_component.update_mode == SkillComponentScript.UpdateMode.MANUAL:
+	if skill_component.update_mode == SkillComponent.UpdateMode.MANUAL:
 		skill_component.advance(delta)
 
 func channel(target: Node) -> void:

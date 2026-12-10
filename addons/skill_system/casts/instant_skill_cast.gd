@@ -13,4 +13,5 @@ func execute_instant(definition: SkillDefinition, context: SkillContext) -> bool
 		var runtime_action := action.duplicate(true) as SkillAction
 		if runtime_action == null or not runtime_action.execute(context):
 			return false
+		context._record_action_success()
 	return true
